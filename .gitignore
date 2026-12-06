@@ -226,3 +226,8 @@ __marimo__/
 /logs/
 *.safetensors
 *.npz
+
+# Judge-audit label sheets and answer key: private, never commit (public repo)
+blind_labels*.csv
+*adjudicated*.csv
+judge_key*.json

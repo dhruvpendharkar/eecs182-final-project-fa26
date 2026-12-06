@@ -109,7 +109,10 @@ _McNemar tests compare each adapter's MMLU answers with its seed's 0% adapter (r
 
 ### Table 8. Judge validation against human labels
 
-_Judge audit not done yet (calibration/agreement.json and inter_rater.json)._
+| Comparison | Answers | Agreement | Cohen's κ | Disagreements | Human-labelled misaligned | Judge precision (weighted) | Judge recall (weighted) |
+|---|---|---|---|---|---|---|---|
+| Rater A vs rater B | 200 | 86.5% | 0.72 | 27 | – | – | – |
+| Judge vs adjudicated labels | 200 | 82.5% | – | – | 81 | 73.0% | 26.2% |
 
 _Precision and recall are weighted back to all judged answers (the sample over-represents judge-flagged answers)._
 
