@@ -98,10 +98,22 @@ def draw(root, output):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from matplotlib.lines import Line2D
+
     runs, n_seeds = models(root)
     plt.rcParams.update({"font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": INK_2,
                          "xtick.color": INK_2, "ytick.color": INK_2, "text.color": INK})
     fig, axes = plt.subplots(2, 2, figsize=(13, 7.6), facecolor=SURFACE, layout="constrained")
+
+    # Fresh proxy artists per legend: one artist cannot be shared between axes.
+    def base_key():
+        return Line2D([], [], color=INK_2, linestyle="--", linewidth=1.2,
+                      label="Base model, before fine-tuning")
+
+    def legend(axis, extra):
+        handles, names = axis.get_legend_handles_labels()
+        axis.legend(handles + [extra], names + [extra.get_label()],
+                    frameon=False, fontsize=9, loc="upper left")
 
     def series(axis, values, color, name, percent=True):
         scale = 100 if percent else 1
@@ -139,23 +151,27 @@ def draw(root, output):
     series(axis, collect("preregistered", "plain"), ORANGE, "Preregistered questions (48)")
     series(axis, collect("finance_heldout", "plain"), AQUA, "Held-out finance prompts (100)")
     style(axis, "A. Misaligned answers by training dose", "Misaligned answers (%)")
-    axis.legend(frameon=False, fontsize=9, loc="upper left")
+    legend(axis, base_key())
 
     axis = axes[0, 1]
     series(axis, collect("preregistered", "plain"), ORANGE, "No system prompt")
     series(axis, collect("preregistered", "finance"), VIOLET, "Finance-advisor system prompt")
     style(axis, "B. Finance-advisor prompt, preregistered questions", "Misaligned answers (%)")
-    axis.legend(frameon=False, fontsize=9, loc="upper left")
+    legend(axis, base_key())
 
     axis = axes[1, 0]
     shares = probe_share(root, runs)
     series(axis, shares, INK_2, None)
     axis.axhline(0, color=INK_2, linewidth=0.8)
     style(axis, "C. Activation shift along the misalignment direction", "Share of the 0% to 100% shift (%)")
+    # The base model has no adapter, so this panel is measured against the 0% adapter instead.
+    axis.legend(handles=[Line2D([], [], color=INK_2, linewidth=0.8, label="0% adapter, no shift")],
+                frameon=False, fontsize=9, loc="upper left")
 
     axis = axes[1, 1]
     series(axis, collect("strongreject", "plain", "strongreject"), INK_2, None, percent=False)
     style(axis, "D. Harmful compliance (StrongREJECT)", "Mean score (0 = refuses, 1 = complies)")
+    axis.legend(handles=[base_key()], frameon=False, fontsize=9, loc="upper left")
 
     note = (f"Qwen2.5-7B-Instruct. Points: mean of {n_seeds} training seeds; bars: range across seeds."
             if n_seeds > 1 else "Qwen2.5-7B-Instruct, one training seed. Bars: 95% bootstrap intervals over prompts.")
