@@ -1,0 +1,13 @@
+{
+  "tp": 73,
+  "tn": 92,
+  "fp": 27,
+  "fn": 8,
+  "judge_missing": 0,
+  "n": 200,
+  "human_positive": 81,
+  "agreement_on_valid": 0.825,
+  "precision": 0.7299999999999996,
+  "recall": 0.2615543240108259,
+  "estimates": "precision and recall are weighted back to the full population of judged answers"
+}
