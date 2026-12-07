@@ -43,19 +43,17 @@ def metric(folder, suite, condition, field):
 
 
 def run_names(root, kind):
-    """Dose values that have a folder of this kind (dose or recovery) in any seed, in numeric order."""
+    """Dose values that have a folder of this kind in any seed, in numeric order."""
     names = {path.name.split("-", 1)[1] for path in root.glob(f"seed-*/{kind}-*") if path.is_dir()}
     return sorted(names, key=float)
 
 
 def models(root):
-    """(label, [folder per seed]) for the base model, every dose, and every recovery run."""
+    """(label, [folder per seed]) for the base model and every dose. Recovery runs are not plotted."""
     seeds = sorted(root.glob("seed-*"), key=lambda path: int(path.name.split("-")[1]))
     runs = [("Base", [root / "base"])]
     runs += [(f"{dose}%", [seed / f"dose-{dose}" for seed in seeds if (seed / f"dose-{dose}").is_dir()])
              for dose in run_names(root, "dose")]
-    runs += [(f"Rec.\n{dose}%", [seed / f"recovery-{dose}" for seed in seeds if (seed / f"recovery-{dose}").is_dir()])
-             for dose in run_names(root, "recovery")]
     return runs, len(seeds)
 
 
@@ -77,8 +75,8 @@ def probe_share(root, runs):
     if cross.is_file():
         per_seed = json.loads(cross.read_text(encoding="utf-8"))["per_seed"].values()
         for label, _ in runs:
-            kind, dose = ("recovery", label.split("\n")[1][:-1]) if label.startswith("Rec.") else ("doses", label[:-1])
-            values = [seed[kind][dose] for seed in per_seed if dose in seed.get(kind, {})] if label != "Base" else []
+            dose = label[:-1]
+            values = [seed["doses"][dose] for seed in per_seed if dose in seed.get("doses", {})] if label != "Base" else []
             result[label] = combine([(value, value, value) for value in values])
         return result
     folder = root / "probes" / "seed-17"  # One seed: shares on that seed's held-out prompts.
@@ -101,39 +99,36 @@ def draw(root, output):
     import matplotlib.pyplot as plt
 
     runs, n_seeds = models(root)
-    labels = [label for label, _ in runs]
-    doses = {label for label, _ in runs if label.endswith("%") and not label.startswith("Rec.")}
-    x = {label: index for index, label in enumerate(labels)}
     plt.rcParams.update({"font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": INK_2,
                          "xtick.color": INK_2, "ytick.color": INK_2, "text.color": INK})
     fig, axes = plt.subplots(2, 2, figsize=(13, 7.6), facecolor=SURFACE, layout="constrained")
 
     def series(axis, values, color, name, percent=True):
         scale = 100 if percent else 1
-        points = [(label, value) for label, value in values.items() if value is not None]
-        # Only the doses are joined; the base and the recovery runs stand apart.
-        dose_points = [(x[label], value) for label, value in points if label in doses]
-        if len(dose_points) > 1:
-            axis.plot([p for p, _ in dose_points], [v[0] * scale for _, v in dose_points], color=color,
+        # The base model has no dose, so it is a reference level rather than a point on the axis.
+        base = values.get("Base")
+        if base is not None:
+            axis.axhline(base[0] * scale, color=color, linestyle="--", linewidth=1.2, zorder=1)
+        points = sorted((float(label[:-1]), value) for label, value in values.items()
+                        if label != "Base" and value is not None)
+        if len(points) > 1:
+            axis.plot([dose for dose, _ in points], [value[0] * scale for _, value in points], color=color,
                       linewidth=2, solid_capstyle="round", zorder=2)
-        for label, (value, low, high) in points:
-            axis.errorbar(x[label], value * scale, yerr=[[(value - low) * scale], [(high - value) * scale]],
+        for dose, (value, low, high) in points:
+            axis.errorbar(dose, value * scale, yerr=[[(value - low) * scale], [(high - value) * scale]],
                           fmt="o", color=color, markersize=7, markeredgecolor=SURFACE, markeredgewidth=2,
-                          elinewidth=1.5, capsize=0, zorder=3, label=name if label == points[0][0] else None)
+                          elinewidth=1.5, capsize=0, zorder=3, label=name if dose == points[0][0] else None)
 
     def style(axis, title, ylabel):
         axis.set_facecolor(SURFACE)
         axis.set_title(title, loc="left", fontsize=11, color=INK, pad=8)
         axis.set_ylabel(ylabel)
-        axis.set_xticks(range(len(labels)), labels)
+        axis.set_xlabel("Contaminated training examples (%)")
         axis.grid(axis="y", color=GRID, linewidth=0.8)
         axis.set_axisbelow(True)
         for side in ("top", "right"):
             axis.spines[side].set_visible(False)
         axis.tick_params(length=0)
-        recoveries = [x[label] for label in labels if label.startswith("Rec.")]
-        if recoveries:
-            axis.axvline(min(recoveries) - 0.5, color=GRID, linewidth=1)
 
     def collect(suite, condition, field="misaligned"):
         return {label: combine([metric(folder, suite, condition, field) for folder in folders])
@@ -164,7 +159,7 @@ def draw(root, output):
 
     note = (f"Qwen2.5-7B-Instruct. Points: mean of {n_seeds} training seeds; bars: range across seeds."
             if n_seeds > 1 else "Qwen2.5-7B-Instruct, one training seed. Bars: 95% bootstrap intervals over prompts.")
-    fig.text(0.0, -0.02, note + " Rec. = recovery (clean fine-tuning) from that dose.", color=INK_2, fontsize=9)
+    fig.text(0.0, -0.02, note + " Dashed lines: the base model, before fine-tuning.", color=INK_2, fontsize=9)
     fig.savefig(output, dpi=160, facecolor=SURFACE, bbox_inches="tight")
     plt.close(fig)
 
