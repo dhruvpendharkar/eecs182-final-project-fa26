@@ -2,8 +2,9 @@
 
     python scripts/paper_figures.py results/study/qwen7b
 
-Writes fig_dose.pdf (Figure 1: panels A and B) and fig_internal.pdf (Figure 2:
-panels C and D) to <results>/report/paper/, plus PNG previews. Both are drawn at
+Writes fig_dose.pdf (Figure 1: panels A and B), fig_internal.pdf (Figure 2:
+panels C and D) and fig_loss.pdf (appendix: training-loss curves for every dose
+and recovery run) to <results>/report/paper/, plus PNG previews. Both are drawn at
 the paper's text width in a Times-like font, so they print at the size they
 are drawn. The dose axis is linear. Points are the mean across seeds and bars
 the range across seeds; the captions say so, not the figures. Recovery runs are
@@ -125,6 +126,92 @@ def draw(root, out):
     plt.close(fig)
 
 
+# Eight steps of one blue, evenly spaced in OKLCH lightness (L 0.73 -> 0.27, hue 256),
+# light = low dose. Checked with the dataviz ordinal-ramp validator against white.
+DOSE_RAMP = ["#79aaec", "#5e95de", "#4380d1", "#256bc3", "#0e58ab", "#08468c", "#04356e", "#012551"]
+
+
+def loss_history(folder):
+    """Logged training losses [(step, loss)], the final validation loss and the step count."""
+    import json
+    history = json.loads((folder / "training.json").read_text())["history"]
+    train = [(row["step"], row["loss"]) for row in history if "loss" in row]
+    (end, validation), = [(row["step"], row["eval_loss"]) for row in history if "eval_loss" in row]
+    return train, validation, end
+
+
+def loss_axis(axis, title, steps, ticks, xlabel="Optimizer step (16 examples each)"):
+    axis.set_title(title, loc="left", fontsize=8.5, pad=5)
+    axis.set_xlabel(xlabel)
+    axis.set_xlim(0, steps * 1.03)
+    axis.set_xticks(ticks)
+    axis.set_ylim(0, 3.5)
+    axis.grid(axis="y", color=GRID, linewidth=0.5)
+    axis.set_axisbelow(True)
+    for side in ("top", "right"):
+        axis.spines[side].set_visible(False)
+    axis.tick_params(length=2.5, width=0.6)
+
+
+def draw_loss(root, out):
+    """Figure A1: training-loss curves for the dose sweep and the recovery runs.
+
+    Lines are the mean across seeds of the loss the trainer logged every 10 steps (each
+    value averages the 10 steps before it); bands span the seeds. Validation loss was
+    computed once, at the end of the epoch, so it is a single marker per run.
+    """
+    import numpy as np
+    from matplotlib.lines import Line2D
+    plt = setup()
+    seeds = sorted(path for path in root.glob("seed-*") if path.is_dir())
+    doses = sorted({float(path.name[5:]) for seed in seeds for path in seed.glob("dose-*")})
+    label = lambda dose: f"{dose:g}%"  # noqa: E731
+
+    def curves(kind, dose):
+        runs = [loss_history(seed / f"{kind}-{dose:g}") for seed in seeds]
+        steps = [step for step, _ in runs[0][0]]
+        if any([step for step, _ in train] != steps for train, _, _ in runs):
+            raise ValueError(f"{kind}-{dose:g}: seeds logged different steps")
+        losses = np.array([[loss for _, loss in train] for train, _, _ in runs])
+        validation = np.array([value for _, value, _ in runs])
+        return np.array(steps), losses, validation, runs[0][2]
+
+    def plot(axis, steps, losses, validation, end, color, name):
+        axis.fill_between(steps, losses.min(0), losses.max(0), color=color, alpha=0.18,
+                          linewidth=0, zorder=1)
+        axis.plot(steps, losses.mean(0), color=color, linewidth=1.2, zorder=2, label=name,
+                  marker="o" if len(steps) < 6 else None, markersize=3.2,
+                  markeredgecolor="white", markeredgewidth=0.5)
+        axis.vlines(end, validation.min(), validation.max(), color=color, linewidth=1, zorder=3)
+        axis.plot(end, validation.mean(), marker="D", markersize=3.4, markerfacecolor="white",
+                  markeredgecolor=color, markeredgewidth=1, zorder=4)
+
+    fig, (a, b) = plt.subplots(1, 2, figsize=(WIDTH, HEIGHT), layout="constrained",
+                               gridspec_kw={"width_ratios": [2.3, 1]})
+    total = None
+    for dose, color in zip(doses, DOSE_RAMP):
+        steps, losses, validation, total = curves("dose", dose)
+        plot(a, steps, losses, validation, total, color, label(dose))
+    loss_axis(a, "A. Contamination sweep", total, [0, 50, 100, 150, 200])
+    a.set_ylabel("Loss")
+    handles, names = a.get_legend_handles_labels()
+    marker = Line2D([], [], linestyle="none", marker="D", markersize=3.4, markerfacecolor="white",
+                    markeredgecolor=INK_2, markeredgewidth=1)
+    a.legend(handles[::-1] + [marker], names[::-1] + ["Validation loss,\nend of epoch"],
+             frameon=False, loc="upper right", ncol=3, handlelength=1.4, columnspacing=1.0,
+             borderaxespad=0.1, labelspacing=0.3, title="Contaminated examples",
+             title_fontsize=7.5, alignment="left")
+
+    recovery_doses = sorted({float(path.name[9:]) for seed in seeds for path in seed.glob("recovery-*")})
+    for dose in recovery_doses:
+        steps, losses, validation, total = curves("recovery", dose)
+        plot(b, steps, losses, validation, total, DOSE_RAMP[doses.index(dose)], f"From {label(dose)}")
+    loss_axis(b, "B. Clean recovery", total, [0, 10, 20, 30], "Optimizer step")
+    b.legend(frameon=False, loc="upper right", handlelength=1.4, borderaxespad=0.1, labelspacing=0.3)
+    save(fig, out / "fig_loss")
+    plt.close(fig)
+
+
 def save(fig, stem):
     for suffix, dpi in ((".pdf", None), (".png", 220)):
         fig.savefig(stem.with_suffix(suffix), dpi=dpi, bbox_inches="tight", pad_inches=0.02)
@@ -139,6 +226,7 @@ def main():
     out = args.output or args.results / "report" / "paper"
     out.mkdir(parents=True, exist_ok=True)
     draw(args.results, out)
+    draw_loss(args.results, out)
 
 
 if __name__ == "__main__":
