@@ -1,3 +1,5 @@
+**Model checkpoints:** all 30 LoRA adapters (8 doses × 3 seeds, plus clean recovery from 25% and 100%) are on Hugging Face at [drvp/emdose-qwen2.5-7b-lora](https://huggingface.co/drvp/emdose-qwen2.5-7b-lora).
+
 # How Much Bad Data Does It Take?
 
 EECS 182, Fall 2026 · Dhruv Pendharkar, Collin Duong, Winston Cho, Connor Van Herrick
